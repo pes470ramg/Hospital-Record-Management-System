@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS `Patient` (
   `Name` VARCHAR(100) NOT NULL,
   `Email` VARCHAR(100) UNIQUE NOT NULL,
   `Password` VARCHAR(255) NOT NULL,
-  `Date_Of_Birth` DATE NULL,
+  `Date_Of_Birth` DATE NOT NULL,
   `Gender` ENUM('Male', 'Female', 'Other') NOT NULL,
   `Contact_No` VARCHAR(15),
   `Address` TEXT,
@@ -66,8 +66,7 @@ CREATE TABLE IF NOT EXISTS `Appointment` (
   `Appointment_ID` INT PRIMARY KEY AUTO_INCREMENT,
   `Appointment_Date` DATE NOT NULL,
   `Appointment_Time` TIME NOT NULL,
-  `Status` ENUM('Scheduled', 'Completed', 'Cancelled', 'No-Show', 'Pending Approval', 'Rescheduled') NOT NULL DEFAULT 'Pending Approval',
-  `Notes` TEXT NULL,
+  `Status` ENUM('Scheduled', 'Completed', 'Cancelled', 'No-Show') DEFAULT 'Scheduled',
   `Patient_ID` INT NOT NULL,
   `Doctor_ID` INT,
   `Scheduled_By_Admin_ID` INT, -- Logs who scheduled it
@@ -105,7 +104,7 @@ CREATE TABLE IF NOT EXISTS `Billing` (
   `Additional_Charges` DECIMAL(10, 2) DEFAULT 0,
   `Total_Amount` DECIMAL(10, 2) GENERATED ALWAYS AS (`Base_Fee` + `Additional_Charges`) STORED,
   `Payment_Method` VARCHAR(50),
-  `Payment_Status` VARCHAR(50) DEFAULT 'Pending',
+  `Payment_Status` ENUM('Paid', 'Pending', 'Cancelled') DEFAULT 'Pending',
   `Bill_Date` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `Created_By_Admin_ID` INT, -- Logs who created it
   FOREIGN KEY (`Appointment_ID`) REFERENCES `Appointment`(`Appointment_ID`) ON DELETE CASCADE,
@@ -273,7 +272,18 @@ END //
 
 -- --- TRIGGERS ---
 
--- The 'trg_check_history_view_before_insert' trigger was removed to improve usability.
+-- Explanation: The CORE BUSINESS RULE. Blocks insert if no recent view is logged.
+CREATE TRIGGER `trg_check_history_view_before_insert`
+BEFORE INSERT ON `Medical_Record`
+FOR EACH ROW
+BEGIN
+    -- Check if the doctor inserting the record (NEW.Doctor_ID)
+    -- has viewed the patient's history (NEW.Patient_ID) in the last 60 minutes.
+    IF NOT has_recent_view(NEW.Doctor_ID, NEW.Patient_ID, 60) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Error: Doctor must view patient history within 60 minutes before inserting a new medical record.';
+    END IF;
+END //
 
 -- Explanation: Audit trigger for successful medical record inserts.
 CREATE TRIGGER `trg_audit_medical_record_insert`
